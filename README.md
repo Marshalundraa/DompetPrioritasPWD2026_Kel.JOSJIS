@@ -1,5 +1,5 @@
-# TugasMilestone1PWDKelompok
-Tugas Milestone 1 Pemrograman Web Dinamis / Rabu,14.15 - 16.10
+# TugasPWDKelompok
+Tugas Pemrograman Web Dinamis / Rabu,14.15 - 16.10
 Dosen Pengampu Supriyanto S.T., M.T
 
 Kelompok Beranggotakan
