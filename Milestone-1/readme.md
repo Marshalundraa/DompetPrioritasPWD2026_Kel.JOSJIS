@@ -97,7 +97,7 @@ Rincian fitur yang dapat dilakukan oleh sistem berdasarkan aktor:
 
 <div align="center">
 
-![ERD DompetPrioritas](img/erd.webp)
+![ERD DompetPrioritas](../img/ERD.webp)
 
 *Gambar 1. ERD DompetPrioritas*
 
