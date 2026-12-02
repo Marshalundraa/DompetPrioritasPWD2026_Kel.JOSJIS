@@ -1,4 +1,4 @@
-# 💰 DompetPrioritas
+# MILESTONE 1 - DompetPrioritas
 ### Sistem Manajemen Keuangan Personal Berbasis Prioritas
 
 ---
