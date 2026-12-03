@@ -4,11 +4,14 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\LogAktivitas;
+use App\Models\PengaturanAplikasi;
 use App\Models\Pengguna;
 use App\Services\JwtService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 
 class AuthController extends Controller
 {
@@ -23,6 +26,13 @@ class AuthController extends Controller
      */
     public function register(Request $request): JsonResponse
     {
+        if ($this->isSettingFalse('allow_registration')) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Pendaftaran akun baru sedang dinonaktifkan oleh administrator.',
+            ], 403);
+        }
+
         $validated = $request->validate([
             'nama' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:pengguna,email'],
@@ -65,12 +75,7 @@ class AuthController extends Controller
 
         $pengguna = Pengguna::where('email', $validated['email'])->first();
 
-        $passwordValid = $pengguna !== null && (
-            Hash::check($validated['kata_sandi'], $pengguna->kata_sandi)
-            || (! str_starts_with($pengguna->kata_sandi, '$2y$') && hash_equals($pengguna->kata_sandi, $validated['kata_sandi']))
-        );
-
-        if (! $passwordValid) {
+        if (! $this->verifyPassword($validated['kata_sandi'], $pengguna)) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Email atau kata sandi salah.',
@@ -82,6 +87,18 @@ class AuthController extends Controller
                 'status' => 'error',
                 'message' => 'Akun pengguna tidak aktif.',
             ], 403);
+        }
+
+        if ($pengguna->peran !== 'Admin' && $this->isSettingTrue('maintenance_mode')) {
+            $maintenanceMsg = $this->getSettingValue(
+                'maintenance_message',
+                'Sistem sedang dalam pemeliharaan berkala. Silakan coba beberapa saat lagi.'
+            );
+
+            return response()->json([
+                'status' => 'error',
+                'message' => $maintenanceMsg,
+            ], 503);
         }
 
         $this->recordActivity($pengguna->id, 'LOGIN', 'Pengguna login melalui API.');
@@ -112,7 +129,60 @@ class AuthController extends Controller
     }
 
     /**
-     * GET /api/admin/users (Admin only)
+     * PUT /api/profile
+     */
+    public function updateProfile(Request $request): JsonResponse
+    {
+        $pengguna = $this->authPengguna($request);
+
+        $validated = $request->validate([
+            'nama' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'email', 'max:255', Rule::unique('pengguna', 'email')->ignore($pengguna->id)],
+        ]);
+
+        $pengguna->update($validated);
+        $this->recordActivity($pengguna->id, 'UPDATE_PROFIL', 'Memperbarui informasi profil akun.');
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Profil berhasil diperbarui.',
+            'data' => $pengguna->fresh(),
+        ], 200);
+    }
+
+    /**
+     * PUT /api/profile/password
+     */
+    public function updatePassword(Request $request): JsonResponse
+    {
+        $pengguna = $this->authPengguna($request);
+
+        $validated = $request->validate([
+            'kata_sandi_lama' => ['required', 'string'],
+            'kata_sandi_baru' => ['required', 'string', 'min:6', 'max:255', 'confirmed'],
+        ]);
+
+        if (! $this->verifyPassword($validated['kata_sandi_lama'], $pengguna)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Kata sandi lama tidak sesuai.',
+            ], 422);
+        }
+
+        $pengguna->update([
+            'kata_sandi' => Hash::make($validated['kata_sandi_baru']),
+        ]);
+
+        $this->recordActivity($pengguna->id, 'CHANGE_PASSWORD', 'Mengubah kata sandi akun.');
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Kata sandi berhasil diperbarui.',
+        ], 200);
+    }
+
+    /**
+     * GET /api/admin/users (Admin only - kept for backward compatibility)
      */
     public function listUsers(): JsonResponse
     {
@@ -125,7 +195,7 @@ class AuthController extends Controller
     }
 
     /**
-     * GET /api/admin/logs (Admin only)
+     * GET /api/admin/logs (Admin only - kept for backward compatibility)
      */
     public function listLogs(): JsonResponse
     {
@@ -138,5 +208,42 @@ class AuthController extends Controller
             'status' => 'success',
             'data' => $logs,
         ], 200);
+    }
+
+    private function verifyPassword(string $plainPassword, ?Pengguna $pengguna): bool
+    {
+        if ($pengguna === null) {
+            return false;
+        }
+
+        return Hash::check($plainPassword, $pengguna->kata_sandi)
+            || (! str_starts_with($pengguna->kata_sandi, '$2y$') && hash_equals($pengguna->kata_sandi, $plainPassword));
+    }
+
+    private function isSettingTrue(string $key): bool
+    {
+        if (! Schema::hasTable('pengaturan_aplikasi')) {
+            return false;
+        }
+
+        return PengaturanAplikasi::getBool($key, false);
+    }
+
+    private function isSettingFalse(string $key): bool
+    {
+        if (! Schema::hasTable('pengaturan_aplikasi')) {
+            return false;
+        }
+
+        return ! PengaturanAplikasi::getBool($key, true);
+    }
+
+    private function getSettingValue(string $key, string $default): string
+    {
+        if (! Schema::hasTable('pengaturan_aplikasi')) {
+            return $default;
+        }
+
+        return PengaturanAplikasi::getValue($key, $default) ?? $default;
     }
 }

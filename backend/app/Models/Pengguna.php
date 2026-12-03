@@ -44,6 +44,11 @@ class Pengguna extends Model
         return $this->hasMany(TargetTabungan::class, 'id_pengguna');
     }
 
+    public function utangPiutang(): HasMany
+    {
+        return $this->hasMany(UtangPiutang::class, 'id_pengguna');
+    }
+
     public function logAktivitas(): HasMany
     {
         return $this->hasMany(LogAktivitas::class, 'id_pengguna');

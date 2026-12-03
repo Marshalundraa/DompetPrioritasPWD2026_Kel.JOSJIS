@@ -145,7 +145,65 @@ CREATE TABLE `log_aktivitas` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
--- Data Awal (Seed) untuk Pengguna Dummy & Kategori Bawaan
+-- 8. Tabel utang_piutang
+-- --------------------------------------------------------
+CREATE TABLE `utang_piutang` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `id_pengguna` INT UNSIGNED NOT NULL,
+  `jenis` ENUM('Utang', 'Piutang') NOT NULL,
+  `pihak` VARCHAR(255) NOT NULL,
+  `nominal` DECIMAL(15, 2) NOT NULL,
+  `jumlah_terbayar` DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+  `tanggal_mulai` DATE NOT NULL,
+  `tanggal_jatuh_tempo` DATE NULL,
+  `status` ENUM('Belum Lunas', 'Sebagian', 'Lunas') NOT NULL DEFAULT 'Belum Lunas',
+  `deskripsi` TEXT NULL,
+  `dibuat_pada` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `diperbarui_pada` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_utang_piutang_pengguna` (`id_pengguna`),
+  CONSTRAINT `fk_utang_piutang_pengguna`
+    FOREIGN KEY (`id_pengguna`) REFERENCES `pengguna` (`id`)
+    ON DELETE CASCADE
+    ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+-- 9. Tabel pembayaran_utang_piutang
+-- --------------------------------------------------------
+CREATE TABLE `pembayaran_utang_piutang` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `id_utang_piutang` INT UNSIGNED NOT NULL,
+  `nominal` DECIMAL(15, 2) NOT NULL,
+  `tanggal_bayar` DATE NOT NULL,
+  `catatan` TEXT NULL,
+  `dibuat_pada` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_pembayaran_utang_piutang` (`id_utang_piutang`),
+  CONSTRAINT `fk_pembayaran_utang_piutang`
+    FOREIGN KEY (`id_utang_piutang`) REFERENCES `utang_piutang` (`id`)
+    ON DELETE CASCADE
+    ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+-- 10. Tabel pengaturan_aplikasi
+-- --------------------------------------------------------
+CREATE TABLE `pengaturan_aplikasi` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `kunci` VARCHAR(100) NOT NULL,
+  `nilai` TEXT NULL,
+  `grup` VARCHAR(50) NOT NULL DEFAULT 'umum',
+  `label` VARCHAR(255) NOT NULL,
+  `tipe` VARCHAR(30) NOT NULL DEFAULT 'text',
+  `deskripsi` TEXT NULL,
+  `diperbarui_pada` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_pengaturan_kunci` (`kunci`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+-- Data Awal (Seed) untuk Pengguna Dummy, Kategori Bawaan, & Pengaturan
 -- --------------------------------------------------------
 INSERT IGNORE INTO `pengguna` (`nama`, `email`, `kata_sandi`, `peran`, `status`) VALUES
 ('Pengguna Utama', 'user@dompetprioritas.local', 'password', 'User', 'aktif'),
@@ -169,3 +227,15 @@ INSERT INTO `kategori` (`id_pengguna`, `nama`, `jenis`, `apakah_bawaan`) VALUES
 (NULL, 'Hiburan', 'Pengeluaran', 1),
 (NULL, 'Tabungan & Investasi', 'Pengeluaran', 1),
 (NULL, 'Kebutuhan Lainnya', 'Pengeluaran', 1);
+
+INSERT IGNORE INTO `pengaturan_aplikasi` (`kunci`, `nilai`, `grup`, `label`, `tipe`, `deskripsi`) VALUES
+('app_name', 'DompetPrioritas', 'umum', 'Nama Aplikasi', 'text', 'Nama aplikasi yang tampil di header dan halaman autentikasi.'),
+('app_tagline', 'Manajemen Keuangan Personal Berbasis Prioritas', 'umum', 'Tagline Aplikasi', 'text', 'Deskripsi singkat aplikasi pada halaman masuk.'),
+('admin_panel_label', 'DOMPETPRIORITAS – ADMIN PANEL', 'umum', 'Label Panel Admin', 'text', 'Label identitas khusus yang ditampilkan pada sidebar admin.'),
+('app_version', '1.0.0', 'umum', 'Versi Aplikasi', 'text', 'Versi rilis aplikasi saat ini.'),
+('support_email', 'support@dompetprioritas.local', 'kontak', 'Email Dukungan', 'email', 'Alamat email kontak resmi untuk bantuan pengguna.'),
+('currency_code', 'IDR', 'umum', 'Mata Uang Default', 'text', 'Kode mata uang utama yang digunakan aplikasi.'),
+('allow_registration', 'true', 'keamanan', 'Izinkan Registrasi Publik', 'boolean', 'Aktifkan atau nonaktifkan pendaftaran akun user baru.'),
+('maintenance_mode', 'false', 'sistem', 'Mode Pemeliharaan', 'boolean', 'Jika aktif, pengguna biasa akan melihat pemberitahuan pemeliharaan.'),
+('maintenance_message', 'Sistem sedang dalam pemeliharaan berkala. Silakan coba beberapa saat lagi.', 'sistem', 'Pesan Pemeliharaan', 'textarea', 'Pesan yang ditampilkan saat mode pemeliharaan aktif.'),
+('max_custom_categories', '20', 'batasan', 'Maksimal Kategori Kustom per User', 'number', 'Batas jumlah kategori pribadi yang dapat dibuat oleh setiap user.');

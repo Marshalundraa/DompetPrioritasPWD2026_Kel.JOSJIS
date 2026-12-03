@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Kategori;
 use App\Models\Transaksi;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,12 +19,32 @@ class TransaksiController extends Controller
     {
         $pengguna = $this->authPengguna($request);
 
-        $query = Transaksi::with(['pengguna:id,nama,email', 'kategori:id,nama,jenis'])
+        $query = Transaksi::with(['pengguna:id,nama,email', 'kategori:id,nama,jenis,apakah_bawaan'])
+            ->where('id_pengguna', $pengguna->id)
             ->orderByDesc('tanggal_transaksi')
             ->orderByDesc('id');
 
-        if ($pengguna->peran !== 'Admin') {
-            $query->where('id_pengguna', $pengguna->id);
+        if ($jenis = $request->query('jenis')) {
+            $query->where('jenis', $jenis);
+        }
+
+        if ($kategoriId = $request->query('id_kategori')) {
+            $query->where('id_kategori', (int) $kategoriId);
+        }
+
+        if ($dari = $request->query('tanggal_dari')) {
+            $query->whereDate('tanggal_transaksi', '>=', $dari);
+        }
+
+        if ($sampai = $request->query('tanggal_sampai')) {
+            $query->whereDate('tanggal_transaksi', '<=', $sampai);
+        }
+
+        if ($search = trim((string) $request->query('search', ''))) {
+            $query->where(function ($q) use ($search) {
+                $q->where('deskripsi', 'like', '%' . $search . '%')
+                    ->orWhereHas('kategori', fn ($kq) => $kq->where('nama', 'like', '%' . $search . '%'));
+            });
         }
 
         $items = $query->get();
@@ -41,6 +62,11 @@ class TransaksiController extends Controller
     {
         $pengguna = $this->authPengguna($request);
         $validated = $this->validatedData($request);
+
+        if ($error = $this->validateCategoryOwnership($pengguna->id, (int) $validated['id_kategori'])) {
+            return $error;
+        }
+
         $validated['id_pengguna'] = $pengguna->id;
 
         $transaksi = Transaksi::create($validated);
@@ -102,6 +128,11 @@ class TransaksiController extends Controller
         }
 
         $validated = $this->validatedData($request);
+
+        if ($error = $this->validateCategoryOwnership($transaksi->id_pengguna, (int) $validated['id_kategori'])) {
+            return $error;
+        }
+
         $transaksi->update($validated);
         $transaksi->load(['pengguna:id,nama,email', 'kategori:id,nama,jenis']);
 
@@ -162,5 +193,25 @@ class TransaksiController extends Controller
             'tanggal_transaksi' => ['required', 'date'],
             'deskripsi' => ['nullable', 'string', 'max:1000'],
         ]);
+    }
+
+    private function validateCategoryOwnership(int $userId, int $categoryId): ?JsonResponse
+    {
+        $kategori = Kategori::find($categoryId);
+        if (! $kategori) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Kategori tidak ditemukan.',
+            ], 404);
+        }
+
+        if (! $kategori->apakah_bawaan && $kategori->id_pengguna !== null && (int) $kategori->id_pengguna !== $userId) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Kategori bukan milik Anda.',
+            ], 403);
+        }
+
+        return null;
     }
 }

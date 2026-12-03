@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Anggaran;
+use App\Models\Transaksi;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 
 class AnggaranController extends Controller
 {
@@ -19,16 +21,23 @@ class AnggaranController extends Controller
         $pengguna = $this->authPengguna($request);
 
         $query = Anggaran::with(['pengguna:id,nama', 'kategori:id,nama,jenis'])
+            ->where('id_pengguna', $pengguna->id)
             ->orderByDesc('tahun')
             ->orderByDesc('bulan');
 
-        if ($pengguna->peran !== 'Admin') {
-            $query->where('id_pengguna', $pengguna->id);
+        if ($bulan = $request->query('bulan')) {
+            $query->where('bulan', (int) $bulan);
         }
+
+        if ($tahun = $request->query('tahun')) {
+            $query->where('tahun', (int) $tahun);
+        }
+
+        $items = $query->get()->map(fn (Anggaran $item) => $this->appendRealization($item));
 
         return response()->json([
             'status' => 'success',
-            'data' => $query->get(),
+            'data' => $items,
         ], 200);
     }
 
@@ -39,15 +48,35 @@ class AnggaranController extends Controller
     {
         $pengguna = $this->authPengguna($request);
         $validated = $this->validatedData($request);
+
+        $exists = Anggaran::where('id_pengguna', $pengguna->id)
+            ->where('id_kategori', $validated['id_kategori'])
+            ->where('bulan', $validated['bulan'])
+            ->where('tahun', $validated['tahun'])
+            ->exists();
+
+        if ($exists) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anggaran untuk kategori dan periode bulan/tahun tersebut sudah ada.',
+            ], 409);
+        }
+
         $validated['id_pengguna'] = $pengguna->id;
 
         $anggaran = Anggaran::create($validated);
         $anggaran->load(['pengguna:id,nama', 'kategori:id,nama,jenis']);
 
+        $this->recordActivity(
+            $pengguna->id,
+            'CREATE_ANGGARAN',
+            'Membuat anggaran #' . $anggaran->id . ' (' . ($anggaran->kategori?->nama ?? '') . ')'
+        );
+
         return response()->json([
             'status' => 'success',
             'message' => 'Anggaran berhasil dibuat.',
-            'data' => $anggaran,
+            'data' => $this->appendRealization($anggaran),
         ], 201);
     }
 
@@ -71,7 +100,7 @@ class AnggaranController extends Controller
 
         return response()->json([
             'status' => 'success',
-            'data' => $anggaran,
+            'data' => $this->appendRealization($anggaran),
         ], 200);
     }
 
@@ -93,13 +122,35 @@ class AnggaranController extends Controller
             return $denied;
         }
 
-        $anggaran->update($this->validatedData($request));
+        $validated = $this->validatedData($request);
+
+        $duplicate = Anggaran::where('id_pengguna', $anggaran->id_pengguna)
+            ->where('id_kategori', $validated['id_kategori'])
+            ->where('bulan', $validated['bulan'])
+            ->where('tahun', $validated['tahun'])
+            ->where('id', '!=', $anggaran->id)
+            ->exists();
+
+        if ($duplicate) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anggaran untuk kategori dan periode bulan/tahun tersebut sudah ada.',
+            ], 409);
+        }
+
+        $anggaran->update($validated);
         $anggaran->load(['pengguna:id,nama', 'kategori:id,nama,jenis']);
+
+        $this->recordActivity(
+            $this->authPengguna($request)->id,
+            'UPDATE_ANGGARAN',
+            'Memperbarui anggaran #' . $anggaran->id
+        );
 
         return response()->json([
             'status' => 'success',
             'message' => 'Anggaran berhasil diperbarui.',
-            'data' => $anggaran,
+            'data' => $this->appendRealization($anggaran),
         ], 200);
     }
 
@@ -123,10 +174,39 @@ class AnggaranController extends Controller
 
         $anggaran->delete();
 
+        $this->recordActivity(
+            $this->authPengguna($request)->id,
+            'DELETE_ANGGARAN',
+            'Menghapus anggaran #' . $id
+        );
+
         return response()->json([
             'status' => 'success',
             'message' => 'Anggaran berhasil dihapus.',
         ], 200);
+    }
+
+    private function appendRealization(Anggaran $anggaran): array
+    {
+        $start = Carbon::createFromDate($anggaran->tahun, $anggaran->bulan, 1)->startOfMonth()->toDateString();
+        $end = Carbon::createFromDate($anggaran->tahun, $anggaran->bulan, 1)->endOfMonth()->toDateString();
+
+        $terpakai = (float) Transaksi::where('id_pengguna', $anggaran->id_pengguna)
+            ->where('id_kategori', $anggaran->id_kategori)
+            ->where('jenis', 'Pengeluaran')
+            ->whereBetween('tanggal_transaksi', [$start, $end])
+            ->sum('nominal');
+
+        $batas = (float) $anggaran->nominal;
+        $persentase = $batas > 0 ? round(($terpakai / $batas) * 100, 1) : 0;
+
+        $data = $anggaran->toArray();
+        $data['terpakai'] = $terpakai;
+        $data['sisa'] = $batas - $terpakai;
+        $data['persentase'] = $persentase;
+        $data['status_anggaran'] = $persentase >= 100 ? 'melebihi' : ($persentase >= 80 ? 'peringatan' : 'aman');
+
+        return $data;
     }
 
     /**
